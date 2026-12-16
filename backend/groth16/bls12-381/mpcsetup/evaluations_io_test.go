@@ -19,7 +19,11 @@ type evaluationCircuit struct {
 }
 
 func (c *evaluationCircuit) Define(api frontend.API) error {
-	api.AssertIsEqual(api.Mul(c.X, c.X, c.X), c.Y)
+	v := c.X
+	for range 7 {
+		v = api.Mul(v, c.X)
+	}
+	api.AssertIsEqual(v, c.Y)
 	return nil
 }
 func TestEvaluationRoundTrip(t *testing.T) {
@@ -44,7 +48,7 @@ func TestEvaluationRoundTrip(t *testing.T) {
 	require.Len(t, restored.G1.VKK, 2)
 	require.Equal(t, e.G1.VKK, restored.G1.VKK)
 	pk, vk := p2.Seal(&commons, &restored, []byte("test phase 2"))
-	w, err := frontend.NewWitness(&evaluationCircuit{X: 3, Y: 27}, field)
+	w, err := frontend.NewWitness(&evaluationCircuit{X: 3, Y: 6561}, field)
 	require.NoError(t, err)
 	proof, err := groth16.Prove(cc, pk, w)
 	require.NoError(t, err)

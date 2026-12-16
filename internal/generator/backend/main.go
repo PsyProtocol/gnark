@@ -222,6 +222,11 @@ func main() {
 				{File: filepath.Join(groth16MpcSetupDir, "setup_test.go"), Templates: []string{"groth16/mpcsetup/setup_test.go.tmpl", importCurve}},
 			}
 
+			if d.Curve == "BN254" || d.Curve == "BLS12-381" {
+				for _, file := range []string{"parallel.go", "parallel_test.go"} {
+					entries = append(entries, bavard.Entry{File: filepath.Join(groth16MpcSetupDir, file), Templates: []string{"groth16/mpcsetup/" + file + ".tmpl", importCurve}})
+				}
+			}
 			if err := bgen.Generate(d, "mpcsetup", "./template/zkpschemes/", entries...); err != nil {
 				panic(err) // TODO handle
 			}

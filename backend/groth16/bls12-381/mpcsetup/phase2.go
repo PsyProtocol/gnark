@@ -156,6 +156,15 @@ func (p *Phase2) Contribute() {
 // It involves no coin tosses. A verifier should
 // simply rerun all the steps
 func (p *Phase2) Initialize(r1cs *cs.R1CS, commons *SrsCommons) Phase2Evaluations {
+	// The fused FFT uses an eight-point kernel. Preserve upstream commitment handling.
+	n := len(commons.G1.AlphaTau)
+	if n >= 8 && n&(n-1) == 0 && len(r1cs.CommitmentInfo.(constraint.Groth16Commitments)) == 0 {
+		return p.initializeParallel(r1cs, commons)
+	}
+	return p.initializeUpstream(r1cs, commons)
+}
+
+func (p *Phase2) initializeUpstream(r1cs *cs.R1CS, commons *SrsCommons) Phase2Evaluations {
 	// TODO @Tabaie option to only compute the phase 2 info and not the evaluations, for a contributor
 
 	n := len(commons.G1.AlphaTau)
