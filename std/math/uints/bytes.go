@@ -18,6 +18,7 @@ type ctxKey struct{}
 // Bytes implements methods for manipulating bytes in circuit. Use [NewBytes] to
 // create a new instance.
 type Bytes struct {
+	bitwise         bool
 	api             frontend.API
 	xorT, andT, orT *logderivprecomp.Precomputed
 	constrained     map[[16]byte]struct{} // used to store if a variable is already constrained
@@ -83,7 +84,9 @@ func NewBytes(api frontend.API) (*Bytes, error) {
 		return nil, fmt.Errorf("new or table: %w", err)
 	}
 	rchecker := rangecheck.New(api)
+	_, bitwise := api.(frontend.Rangechecker)
 	bf := &Bytes{
+		bitwise:     bitwise,
 		api:         api,
 		xorT:        xorT,
 		andT:        andT,
@@ -177,6 +180,28 @@ func (bf *Bytes) twoArgFn(tbl *logderivprecomp.Precomputed, a ...U8) U8 {
 	if len(a) == 0 {
 		return NewU8(0)
 	}
+	if bf.bitwise {
+		// Decompose the current Val even if a caller has overwritten an internal byte.
+		// Accumulate in bits and pack once, without creating a lookup commitment.
+		op := bf.api.Xor
+		switch tbl {
+		case bf.andT:
+			op = bf.api.And
+		case bf.orT:
+			op = bf.api.Or
+		case bf.xorT:
+		default:
+			panic("unknown byte operation")
+		}
+		out := bf.ToBits(a[0])
+		for _, v := range a[1:] {
+			rhs := bf.ToBits(v)
+			for j := range out {
+				out[j] = op(out[j], rhs[j])
+			}
+		}
+		return bf.FromBits(out...)
+	}
 	for i := range a {
 		bf.enforceWidth(a[i])
 	}
@@ -232,6 +257,9 @@ func (bf *Bytes) queryOrFold(tbl *logderivprecomp.Precomputed, x, y frontend.Var
 }
 
 func (bf *Bytes) Not(a U8) U8 {
+	if bf.bitwise {
+		return bf.Xor(a, bf.allOne)
+	}
 	bf.enforceWidth(a)
 	ret := bf.xorT.Query(a.Val, bf.allOne.Val)
 	// the result of the lookup is not range checked by the table (the packed key

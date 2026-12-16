@@ -360,6 +360,7 @@ func (bf *BinaryField[T]) Add(a ...T) T {
 // For example, if T is U32, then Lrot(0x12345678, 8) = 0x34567812
 func (bf *BinaryField[T]) Lrot(a T, c int) T {
 	l := bf.lenBts()
+	c %= l * 8
 	if c < 0 {
 		c = l*8 + c
 	}

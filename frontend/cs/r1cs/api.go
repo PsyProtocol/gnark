@@ -415,6 +415,11 @@ func (builder *builder[E]) Inverse(i1 frontend.Variable) frontend.Variable {
 // ---------------------------------------------------------------------------------------------
 // Bit operations
 
+// Check enforces the requested width without a lookup commitment.
+func (builder *builder[E]) Check(v frontend.Variable, nbBits int) {
+	bits.ToBinary(builder, v, bits.WithNbDigits(nbBits))
+}
+
 // ToBinary unpacks a frontend.Variable in binary,
 // n is the number of bits to select (starting from lsb)
 // n default value is fr.Bits the number of bits needed to represent a field element
