@@ -308,4 +308,35 @@ func BenchmarkInitializeComparison(b *testing.B) {
 		}
 	}
 }
+
+func TestG2TwiddleInPlace(t *testing.T) {
+	domain := fft.NewDomain(256)
+	rows, err := domain.TwiddlesInv()
+	require.NoError(t, err)
+	_, base, _, _ := curve.Generators()
+	base.DoubleAssign()
+	for i := range rows[0] {
+		var scalar big.Int
+		rows[0][i].BigInt(&scalar)
+		d := splitScalar(&scalar)
+		got := base
+		mulByDigitsG2(&got, &got, &d)
+		var want curve.G2Jac
+		want.ScalarMultiplication(&base, &scalar)
+		if !got.Equal(&want) {
+			t.Fatalf("G2 twiddle %d differs", i)
+		}
+	}
+}
+
+func BenchmarkG2Twiddle(b *testing.B) {
+	digits := newTwiddleSchedule(8192).digits[0]
+	_, base, _, _ := curve.Generators()
+	var result curve.G2Jac
+	i := 0
+	for b.Loop() {
+		i = (i + 1) % len(digits)
+		mulByDigitsG2(&result, &base, &digits[i])
+	}
+}
 {{end}}

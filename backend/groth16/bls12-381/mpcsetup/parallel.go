@@ -129,12 +129,33 @@ func mulByDigitsG1(res *curve.G1Jac, a *curve.G1Jac, d *glvDigits) {
 	}
 }
 
-// Share the odd multiples of a between both GLV components. Apply the
-// endomorphism to the table once, without a second chain of additions.
+// Twist Frobenius coefficients from gnark-crypto's BLS12-381 endomorphism.
+var psiU, psiV curve.E2
+
+func init() {
+	psiU.A1.SetString("4002409555221667392624310435006688643935503118305586438271171395842971157480381377015405980053539358417135540939437")
+	psiV.A0.SetString("2973677408986561043442465346520108879172042883009249989176415018091420807192182638567116318576472649347015917690530")
+	psiV.A1.SetString("1028732146235106349975324479215795277384839936929757896155643118032610843298655225875571310552543014690878354869257")
+}
+
+// On G2, psi acts as multiplication by the negative BLS seed.
+// Split each public GLV component into remainder - psi * quotient.
+func splitG2Window(k [4]uint64, neg bool, lo, hi *[257]int8) int {
+	const seed = 0xd201000000010000
+	var q [4]uint64
+	var rem uint64
+	for i := len(k) - 1; i >= 0; i-- {
+		q[i], rem = bits.Div64(rem, k[i], seed)
+	}
+	return max(signedWindow([4]uint64{rem}, neg, lo), signedWindow(q, !neg, hi))
+}
+
+// Use the four bases P, phi(P), psi(P), psi(phi(P)) to halve the
+// doubling chain. As with GLV, the input must be in the prime-order subgroup.
 func mulByDigitsG2(res *curve.G2Jac, a *curve.G2Jac, d *glvDigits) {
-	var digits [2][257]int8
-	top := max(signedWindow(d.k1, d.neg1, &digits[0]), signedWindow(d.k2, d.neg2, &digits[1]))
-	var table [2][8]curve.G2Jac
+	var digits [4][257]int8
+	top := max(splitG2Window(d.k1, d.neg1, &digits[0], &digits[2]), splitG2Window(d.k2, d.neg2, &digits[1], &digits[3]))
+	var table [4][8]curve.G2Jac
 	var twice curve.G2Jac
 	twice.Double(a)
 	table[0][0].Set(a)
@@ -145,6 +166,14 @@ func mulByDigitsG2(res *curve.G2Jac, a *curve.G2Jac, d *glvDigits) {
 		t := &table[1][i]
 		t.Set(&table[0][i])
 		t.X.MulByElement(&t.X, &thirdRootOneG2)
+	}
+	for j := 0; j < 2; j++ {
+		for i := range table[j] {
+			t, u := &table[j+2][i], &table[j][i]
+			t.X.Conjugate(&u.X).Mul(&t.X, &psiU)
+			t.Y.Conjugate(&u.Y).Mul(&t.Y, &psiV)
+			t.Z.Conjugate(&u.Z)
+		}
 	}
 	*res = curve.G2Jac{}
 	for i := top; i >= 0; i-- {
