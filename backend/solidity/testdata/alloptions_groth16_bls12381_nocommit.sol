@@ -138,6 +138,7 @@ contract Verifier is IVerifier {
             success := and(success, lt(s, R))
 
             success := and(success, staticcall(gas(), PRECOMPILE_BLS12_G1MSM, f, 0x280, f, 0x80))
+            success := and(success, eq(returndatasize(), 0x80))
 
             x_hi := mload(f)
             x_lo := mload(add(f, 0x20))
@@ -242,7 +243,8 @@ contract Verifier is IVerifier {
 
             // BLS12_PAIR: 4 pairs × 384 bytes = 1536 bytes
             success := staticcall(gas(), PRECOMPILE_BLS12_PAIR, f, 0x600, f, 0x20)
-            success := and(success, mload(f))
+            success := and(success, eq(returndatasize(), 0x20))
+            success := and(success, eq(mload(f), 1))
         }
         if (!success) {
             // Either proof or verification key invalid.

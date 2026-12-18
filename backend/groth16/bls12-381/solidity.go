@@ -213,6 +213,7 @@ contract Verifier{{ .Cfg.InterfaceDeclaration }} {
             {{- end }}
 
             success := and(success, staticcall(gas(), PRECOMPILE_BLS12_G1MSM, f, {{ hex (mul (sum (sum $numPublic 1) $numCommitments) 0xa0) }}, f, 0x80))
+            success := and(success, eq(returndatasize(), 0x80))
 
             x_hi := mload(f)
             x_lo := mload(add(f, 0x20))
@@ -335,7 +336,8 @@ contract Verifier{{ .Cfg.InterfaceDeclaration }} {
 
             // BLS12_PAIR: 2 pairs × 384 bytes = 768 bytes
             success := staticcall(gas(), PRECOMPILE_BLS12_PAIR, f, 0x300, f, 0x20)
-            success := and(success, mload(f))
+            success := and(success, eq(returndatasize(), 0x20))
+            success := and(success, eq(mload(f), 1))
         }
         if (!success) {
             revert CommitmentInvalid();
@@ -427,7 +429,8 @@ contract Verifier{{ .Cfg.InterfaceDeclaration }} {
 
             // BLS12_PAIR: 4 pairs × 384 bytes = 1536 bytes
             success := staticcall(gas(), PRECOMPILE_BLS12_PAIR, f, 0x600, f, 0x20)
-            success := and(success, mload(f))
+            success := and(success, eq(returndatasize(), 0x20))
+            success := and(success, eq(mload(f), 1))
         }
         if (!success) {
             // Either proof or verification key invalid.

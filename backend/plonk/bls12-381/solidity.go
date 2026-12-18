@@ -941,7 +941,7 @@ contract PlonkVerifier{{ .Cfg.InterfaceDeclaration }} {
         let zeta_omega := mulmod(mload(add(state, STATE_ZETA)), VK_OMEGA, R_MOD)
         mstore(add(folded_digests, 0x300), mulmod(random, zeta_omega, R_MOD))
         let l_success := staticcall(gas(), BLS12_MSM_G1, folded_digests, 0x320, folded_digests, 0x80)
-        if iszero(l_success){
+        if iszero(and(l_success, eq(returndatasize(), 0x80))) {
           error_ec_op()
         }
 
@@ -951,7 +951,7 @@ contract PlonkVerifier{{ .Cfg.InterfaceDeclaration }} {
         store_point_calldata(add(folded_quotients, 0xa0), add(aproof, PROOF_OPENING_AT_ZETA_OMEGA_X))
         mstore(add(folded_quotients, 0x120), sub(R_MOD, random))
         l_success := staticcall(gas(), BLS12_MSM_G1, folded_quotients, 0x140, folded_quotients, 0x80)
-        if iszero(l_success){
+        if iszero(and(l_success, eq(returndatasize(), 0x80))) {
           error_ec_op()
         }
       
@@ -960,10 +960,10 @@ contract PlonkVerifier{{ .Cfg.InterfaceDeclaration }} {
         store_point(add(mPtr, 0x200), G2_SRS_1_X_0_hi, G2_SRS_1_X_0_lo, G2_SRS_1_X_1_hi, G2_SRS_1_X_1_lo)
         store_point(add(mPtr, 0x280), G2_SRS_1_Y_0_hi, G2_SRS_1_Y_0_lo, G2_SRS_1_Y_1_hi, G2_SRS_1_Y_1_lo)
         l_success := staticcall(gas(), BLS12_PAIR, mPtr, 0x300, mPtr, 0x20)
-        if iszero(l_success) {
+        if iszero(and(l_success, eq(returndatasize(), 0x20))) {
           error_pairing()
         }
-        mstore(add(state, STATE_SUCCESS), mload(mPtr))
+        mstore(add(state, STATE_SUCCESS), eq(mload(mPtr), 1))
       }
 
       /// @notice Fold the opening proofs at ζ:
@@ -1020,7 +1020,7 @@ contract PlonkVerifier{{ .Cfg.InterfaceDeclaration }} {
         {{ end }}
         
         let l_success := staticcall(gas(), BLS12_MSM_G1, mPtr, {{ hex $offset }}, add(state, STATE_FOLDED_DIGESTS), 0x80)
-        if iszero(l_success){
+        if iszero(and(l_success, eq(returndatasize(), 0x80))) {
           error_ec_op()
         }
         
@@ -1202,7 +1202,7 @@ contract PlonkVerifier{{ .Cfg.InterfaceDeclaration }} {
         {{- end }}
         {{ $offset = sub $offset 0x80 }}
         let l_success := staticcall(gas(), BLS12_MSM_G1, mPtr, {{ hex $offset }}, add(state, STATE_LINEARISED_POLYNOMIAL), 0x80)
-        if iszero(l_success){
+        if iszero(and(l_success, eq(returndatasize(), 0x80))) {
           error_ec_op()
         }
 
