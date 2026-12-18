@@ -284,3 +284,28 @@ func BenchmarkInitializeComparison(b *testing.B) {
 		})
 	}
 }
+
+{{if ne .Curve "BN254"}}func TestSignedWindow(t *testing.T) {
+	for _, k := range [][4]uint64{
+		{}, {1}, {15}, {17}, {31}, {1 << 63, 15}, {1 << 61, 3},
+		{0, 0, 1 << 62, 7}, {^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)},
+	} {
+		for _, negative := range []bool{false, true} {
+			var digits [257]int8
+			top := signedWindow(k, negative, &digits)
+			want := new(big.Int).SetBytes(wordsToBytes(&k))
+			if negative {
+				want.Neg(want)
+			}
+			var got big.Int
+			for i := top; i >= 0; i-- {
+				got.Lsh(&got, 1)
+				got.Add(&got, big.NewInt(int64(digits[i])))
+			}
+			if got.Cmp(want) != 0 {
+				t.Fatalf("signed window reconstructs %x, want %x", &got, want)
+			}
+		}
+	}
+}
+{{end}}

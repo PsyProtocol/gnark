@@ -61,7 +61,7 @@ func setWords(dst *[4]uint64, v *big.Int) {
 	}
 }
 
-// windowBits returns the 2-bit window of k starting at bit position 2*w.
+{{if eq .Curve "BN254"}}// windowBits returns the 2-bit window of k starting at bit position 2*w.
 func windowBits(k *[4]uint64, w int) uint64 {
 	// 2w is always even, so the window never straddles a word boundary.
 	word := uint(w) >> 5
@@ -193,7 +193,99 @@ func mulByDigitsG2(res *curve.G2Jac, a *curve.G2Jac, d *glvDigits) {
 	}
 }
 
-// twiddleSchedule precomputes the GLV decompositions of every inverse twiddle
+{{else}}// signedWindow expands a public GLV component in width-5 non-adjacent
+// form. The extra digit holds a carry out of the most significant word.
+func signedWindow(k [4]uint64, negative bool, out *[257]int8) int {
+	var carry uint64
+	words := [5]uint64{k[0], k[1], k[2], k[3], 0}
+	top := -1
+	for i := 0; i <= 256; {
+		word, shift := i/64, uint(i%64)
+		v := words[word] >> shift
+		if shift > 59 {
+			v |= words[word+1] << (64 - shift)
+		}
+		v = (v & 31) + carry
+		if v&1 == 0 {
+			// The low bit equals the carry, so the carry stays unchanged.
+			i++
+			continue
+		}
+		carry = v >> 4
+		digit := int8(v) - int8(carry)*32
+		if negative {
+			digit = -digit
+		}
+		out[i] = digit
+		top = i
+		i += 5
+	}
+	return top
+}
+
+// Share the odd multiples of a between both GLV components. Apply the
+// endomorphism to the table once, without a second chain of additions.
+func mulByDigitsG1(res *curve.G1Jac, a *curve.G1Jac, d *glvDigits) {
+	var digits [2][257]int8
+	top := max(signedWindow(d.k1, d.neg1, &digits[0]), signedWindow(d.k2, d.neg2, &digits[1]))
+	var table [2][8]curve.G1Jac
+	var twice curve.G1Jac
+	twice.Double(a)
+	table[0][0].Set(a)
+	for i := 1; i < 8; i++ {
+		table[0][i].Set(&table[0][i-1]).AddAssign(&twice)
+	}
+	for i := range table[1] {
+		t := &table[1][i]
+		t.Set(&table[0][i])
+		t.X.Mul(&t.X, &thirdRootOneG1)
+	}
+	*res = curve.G1Jac{}
+	for i := top; i >= 0; i-- {
+		res.DoubleAssign()
+		for j := range digits {
+			v := digits[j][i]
+			if v > 0 {
+				res.AddAssign(&table[j][v/2])
+			} else if v < 0 {
+				res.SubAssign(&table[j][-v/2])
+			}
+		}
+	}
+}
+
+// Share the odd multiples of a between both GLV components. Apply the
+// endomorphism to the table once, without a second chain of additions.
+func mulByDigitsG2(res *curve.G2Jac, a *curve.G2Jac, d *glvDigits) {
+	var digits [2][257]int8
+	top := max(signedWindow(d.k1, d.neg1, &digits[0]), signedWindow(d.k2, d.neg2, &digits[1]))
+	var table [2][8]curve.G2Jac
+	var twice curve.G2Jac
+	twice.Double(a)
+	table[0][0].Set(a)
+	for i := 1; i < 8; i++ {
+		table[0][i].Set(&table[0][i-1]).AddAssign(&twice)
+	}
+	for i := range table[1] {
+		t := &table[1][i]
+		t.Set(&table[0][i])
+		t.X.MulByElement(&t.X, &thirdRootOneG2)
+	}
+	*res = curve.G2Jac{}
+	for i := top; i >= 0; i-- {
+		res.DoubleAssign()
+		for j := range digits {
+			v := digits[j][i]
+			if v > 0 {
+				res.AddAssign(&table[j][v/2])
+			} else if v < 0 {
+				res.SubAssign(&table[j][-v/2])
+			}
+		}
+	}
+}
+
+{{end}}// twiddleSchedule precomputes the GLV decompositions of every inverse twiddle
 // factor of a given FFT domain, plus the decomposition of the domain
 // cardinality inverse (applied to the accumulation outputs, not here).
 type twiddleSchedule struct {

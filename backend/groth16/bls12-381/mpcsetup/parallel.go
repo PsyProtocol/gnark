@@ -68,134 +68,94 @@ func setWords(dst *[4]uint64, v *big.Int) {
 	}
 }
 
-// windowBits returns the 2-bit window of k starting at bit position 2*w.
-func windowBits(k *[4]uint64, w int) uint64 {
-	// 2w is always even, so the window never straddles a word boundary.
-	word := uint(w) >> 5
-	off := uint(2*w) & 63
-	return (k[word] >> off) & 3
-}
-
-func bitLen(w [4]uint64) int {
-	for i := 3; i >= 0; i-- {
-		if w[i] != 0 {
-			return 64*i + bits.Len64(w[i])
+// signedWindow expands a public GLV component in width-5 non-adjacent
+// form. The extra digit holds a carry out of the most significant word.
+func signedWindow(k [4]uint64, negative bool, out *[257]int8) int {
+	var carry uint64
+	words := [5]uint64{k[0], k[1], k[2], k[3], 0}
+	top := -1
+	for i := 0; i <= 256; {
+		word, shift := i/64, uint(i%64)
+		v := words[word] >> shift
+		if shift > 59 {
+			v |= words[word+1] << (64 - shift)
 		}
+		v = (v & 31) + carry
+		if v&1 == 0 {
+			// The low bit equals the carry, so the carry stays unchanged.
+			i++
+			continue
+		}
+		carry = v >> 4
+		digit := int8(v) - int8(carry)*32
+		if negative {
+			digit = -digit
+		}
+		out[i] = digit
+		top = i
+		i += 5
 	}
-	return 0
+	return top
 }
 
-// mulByDigitsG1 computes res = a ⋅ s where s is given by its precomputed GLV
-// decomposition. It mirrors gnark-crypto's windowed mulGLV without redoing the
-// scalar splitting, and keeps the result in Jacobian coordinates.
+// Share the odd multiples of a between both GLV components. Apply the
+// endomorphism to the table once, without a second chain of additions.
 func mulByDigitsG1(res *curve.G1Jac, a *curve.G1Jac, d *glvDigits) {
-	var table [15]curve.G1Jac
-
-	// table[b3b2b1b0-1] = b3b2 ⋅ ϕ(a) + b1b0 ⋅ a
-	table[0].Set(a)
-	table[3].Set(a)
-	table[3].X.Mul(&table[3].X, &thirdRootOneG1)
-
-	if d.neg1 {
-		table[0].Neg(&table[0])
+	var digits [2][257]int8
+	top := max(signedWindow(d.k1, d.neg1, &digits[0]), signedWindow(d.k2, d.neg2, &digits[1]))
+	var table [2][8]curve.G1Jac
+	var twice curve.G1Jac
+	twice.Double(a)
+	table[0][0].Set(a)
+	for i := 1; i < 8; i++ {
+		table[0][i].Set(&table[0][i-1]).AddAssign(&twice)
 	}
-	if d.neg2 {
-		table[3].Neg(&table[3])
+	for i := range table[1] {
+		t := &table[1][i]
+		t.Set(&table[0][i])
+		t.X.Mul(&t.X, &thirdRootOneG1)
 	}
-
-	table[1].Double(&table[0])
-	table[2].Set(&table[1]).AddAssign(&table[0])
-	table[4].Set(&table[3]).AddAssign(&table[0])
-	table[5].Set(&table[3]).AddAssign(&table[1])
-	table[6].Set(&table[3]).AddAssign(&table[2])
-	table[7].Double(&table[3])
-	table[8].Set(&table[7]).AddAssign(&table[0])
-	table[9].Set(&table[7]).AddAssign(&table[1])
-	table[10].Set(&table[7]).AddAssign(&table[2])
-	table[11].Set(&table[7]).AddAssign(&table[3])
-	table[12].Set(&table[11]).AddAssign(&table[0])
-	table[13].Set(&table[11]).AddAssign(&table[1])
-	table[14].Set(&table[11]).AddAssign(&table[2])
-
-	maxBit := bitLen(d.k1)
-	if b := bitLen(d.k2); b > maxBit {
-		maxBit = b
-	}
-	if maxBit == 0 {
-		res.X.SetZero()
-		res.Y.SetZero()
-		res.Z.SetZero()
-		return
-	}
-
-	res.X.SetZero()
-	res.Y.SetZero()
-	res.Z.SetZero()
-	// Iterate 2-bit windows from the most significant one. Starting at the
-	// exact top window instead of the top word avoids burning doublings on
-	// leading zero windows.
-	for w := (maxBit - 1) / 2; w >= 0; w-- {
-		res.Double(res).Double(res)
-		b1 := windowBits(&d.k1, w)
-		b2 := windowBits(&d.k2, w)
-		if b1|b2 != 0 {
-			res.AddAssign(&table[(b2<<2|b1)-1])
+	*res = curve.G1Jac{}
+	for i := top; i >= 0; i-- {
+		res.DoubleAssign()
+		for j := range digits {
+			v := digits[j][i]
+			if v > 0 {
+				res.AddAssign(&table[j][v/2])
+			} else if v < 0 {
+				res.SubAssign(&table[j][-v/2])
+			}
 		}
 	}
 }
 
-// mulByDigitsG2 is the G2 counterpart of mulByDigitsG1.
+// Share the odd multiples of a between both GLV components. Apply the
+// endomorphism to the table once, without a second chain of additions.
 func mulByDigitsG2(res *curve.G2Jac, a *curve.G2Jac, d *glvDigits) {
-	var table [15]curve.G2Jac
-
-	table[0].Set(a)
-	table[3].Set(a)
-	table[3].X.MulByElement(&table[3].X, &thirdRootOneG2)
-
-	if d.neg1 {
-		table[0].Neg(&table[0])
+	var digits [2][257]int8
+	top := max(signedWindow(d.k1, d.neg1, &digits[0]), signedWindow(d.k2, d.neg2, &digits[1]))
+	var table [2][8]curve.G2Jac
+	var twice curve.G2Jac
+	twice.Double(a)
+	table[0][0].Set(a)
+	for i := 1; i < 8; i++ {
+		table[0][i].Set(&table[0][i-1]).AddAssign(&twice)
 	}
-	if d.neg2 {
-		table[3].Neg(&table[3])
+	for i := range table[1] {
+		t := &table[1][i]
+		t.Set(&table[0][i])
+		t.X.MulByElement(&t.X, &thirdRootOneG2)
 	}
-
-	table[1].Double(&table[0])
-	table[2].Set(&table[1]).AddAssign(&table[0])
-	table[4].Set(&table[3]).AddAssign(&table[0])
-	table[5].Set(&table[3]).AddAssign(&table[1])
-	table[6].Set(&table[3]).AddAssign(&table[2])
-	table[7].Double(&table[3])
-	table[8].Set(&table[7]).AddAssign(&table[0])
-	table[9].Set(&table[7]).AddAssign(&table[1])
-	table[10].Set(&table[7]).AddAssign(&table[2])
-	table[11].Set(&table[7]).AddAssign(&table[3])
-	table[12].Set(&table[11]).AddAssign(&table[0])
-	table[13].Set(&table[11]).AddAssign(&table[1])
-	table[14].Set(&table[11]).AddAssign(&table[2])
-
-	maxBit := bitLen(d.k1)
-	if b := bitLen(d.k2); b > maxBit {
-		maxBit = b
-	}
-	if maxBit == 0 {
-		res.X.SetZero()
-		res.Y.SetZero()
-		res.Z.SetZero()
-		return
-	}
-
-	res.X.SetZero()
-	res.Y.SetZero()
-	res.Z.SetZero()
-	// Iterate 2-bit windows from the most significant one. Starting at the
-	// exact top window instead of the top word avoids burning doublings on
-	// leading zero windows.
-	for w := (maxBit - 1) / 2; w >= 0; w-- {
-		res.Double(res).Double(res)
-		b1 := windowBits(&d.k1, w)
-		b2 := windowBits(&d.k2, w)
-		if b1|b2 != 0 {
-			res.AddAssign(&table[(b2<<2|b1)-1])
+	*res = curve.G2Jac{}
+	for i := top; i >= 0; i-- {
+		res.DoubleAssign()
+		for j := range digits {
+			v := digits[j][i]
+			if v > 0 {
+				res.AddAssign(&table[j][v/2])
+			} else if v < 0 {
+				res.SubAssign(&table[j][-v/2])
+			}
 		}
 	}
 }
