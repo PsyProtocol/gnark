@@ -493,6 +493,10 @@ func difFFTG1Jac3(a, b, c []curve.G1Jac, digits [][]glvDigits) {
 	}
 	stage := 0
 	for blockSize := n; blockSize > 8; blockSize >>= 1 {
+		if vectorStage(a, b, c, blockSize, digits[stage]) {
+			stage++
+			continue
+		}
 		m := blockSize >> 1
 		numBlocks := n / blockSize
 		utils.Parallelize(numBlocks*m, func(start, end int) {
